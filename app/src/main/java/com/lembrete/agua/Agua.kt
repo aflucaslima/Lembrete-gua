@@ -61,14 +61,17 @@ object Agua {
         val hora = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         val lista = registro(ctx) + (hora to ml)
         salvar(ctx, lista)
-        // Bebeu agora: o próximo lembrete passa a contar a partir deste copo
-        Agendador.reiniciarContagem(ctx)
-        Agendador.agendar(ctx)
+        Agendador.registrarCopo(ctx)
     }
 
     fun desfazer(ctx: Context) {
         val lista = registro(ctx)
-        if (lista.isNotEmpty()) salvar(ctx, lista.dropLast(1))
+        if (lista.isNotEmpty()) {
+            salvar(ctx, lista.dropLast(1))
+            // Desfez o copo: o aviso que tinha sido pulado volta
+            Prefs.of(ctx).edit().putLong("pularAte", 0L).apply()
+            Agendador.agendar(ctx)
+        }
     }
 
     private fun salvar(ctx: Context, lista: List<Pair<String, Int>>) {
@@ -83,49 +86,57 @@ object Agua {
 object Agendador {
     private const val REQ = 1001
 
-    /** Marca "agora" como ponto de partida: o próximo lembrete conta a partir daqui. */
-    fun reiniciarContagem(ctx: Context, momento: Long = System.currentTimeMillis()) {
-        Prefs.of(ctx).edit().putLong("ancora", momento).apply()
-    }
-
-    /**
-     * Próximo lembrete = último copo (ou último aviso) + intervalo.
-     * Se cair fora do horário ou num dia desmarcado, passa para o início do próximo dia permitido.
-     */
-    fun proximo(ctx: Context, agora: Long = System.currentTimeMillis()): Long? {
+    /** Primeiro horário da grade (início, início + intervalo, ...) depois de [aPartirDe]. */
+    fun proximo(ctx: Context, aPartirDe: Long = System.currentTimeMillis()): Long? {
         val inicio = Prefs.inicio(ctx)
         val fim = Prefs.fim(ctx)
         val passo = Prefs.intervalo(ctx).coerceAtLeast(5)
         val dias = Prefs.dias(ctx)
         if (dias == 0 || fim < inicio) return null
 
-        val ancora = Prefs.of(ctx).getLong("ancora", 0L).let { if (it <= 0L) agora else it }
-        var alvo = ancora + passo * 60_000L
-        // Lembrete perdido (celular desligado, por exemplo): avisa daqui a 1 minuto
-        if (alvo <= agora) alvo = agora + 60_000L
-        return ajustarAoHorario(alvo, inicio, fim, dias)
-    }
-
-    private fun ajustarAoHorario(alvo: Long, inicio: Int, fim: Int, dias: Int): Long? {
-        val c = Calendar.getInstance().apply { timeInMillis = alvo }
         for (d in 0..7) {
-            val bit = c.get(Calendar.DAY_OF_WEEK) - 1 // domingo = 0
-            val diaOk = (dias and (1 shl bit)) != 0
-            val minuto = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
-            if (diaOk && d == 0 && minuto in inicio..fim) return c.timeInMillis
-            if (diaOk && (d > 0 || minuto < inicio)) {
-                c.set(Calendar.HOUR_OF_DAY, inicio / 60)
-                c.set(Calendar.MINUTE, inicio % 60)
-                c.set(Calendar.SECOND, 0)
-                c.set(Calendar.MILLISECOND, 0)
-                return c.timeInMillis
+            val dia = Calendar.getInstance().apply {
+                timeInMillis = aPartirDe
+                add(Calendar.DAY_OF_YEAR, d)
             }
-            // Vai para o começo do dia seguinte
-            c.add(Calendar.DAY_OF_YEAR, 1)
-            c.set(Calendar.HOUR_OF_DAY, 0)
-            c.set(Calendar.MINUTE, 0)
+            val bit = dia.get(Calendar.DAY_OF_WEEK) - 1 // domingo = 0
+            if ((dias and (1 shl bit)) == 0) continue
+            var m = inicio
+            while (m <= fim) {
+                val t = (dia.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, m / 60)
+                    set(Calendar.MINUTE, m % 60)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                if (t > aPartirDe) return t
+                m += passo
+            }
         }
         return null
+    }
+
+    /** Um aviso tocou e ainda não foi respondido com um copo. */
+    fun marcarAvisoPendente(ctx: Context) {
+        Prefs.of(ctx).edit().putBoolean("pendente", true).apply()
+    }
+
+    /**
+     * Chamado quando a pessoa registra um copo.
+     * - Se estava respondendo a um aviso que já tocou: a grade segue normal.
+     * - Se bebeu antes do aviso: o próximo aviso da grade é pulado.
+     */
+    fun registrarCopo(ctx: Context) {
+        val p = Prefs.of(ctx)
+        val agora = System.currentTimeMillis()
+        val respondendoAviso = p.getBoolean("pendente", false)
+        val editor = p.edit().putBoolean("pendente", false)
+        if (!respondendoAviso) {
+            val pulado = proximo(ctx, agora)
+            if (pulado != null) editor.putLong("pularAte", pulado)
+        }
+        editor.apply()
+        agendar(ctx)
     }
 
     private fun intent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -146,7 +157,9 @@ object Agendador {
             Prefs.of(ctx).edit().putLong("proximo", 0L).apply()
             return
         }
-        val t = proximo(ctx)
+        // Respeita um aviso que foi pulado porque a pessoa bebeu antes
+        val base = maxOf(System.currentTimeMillis(), Prefs.of(ctx).getLong("pularAte", 0L))
+        val t = proximo(ctx, base)
         Prefs.of(ctx).edit().putLong("proximo", t ?: 0L).apply()
         if (t == null) return
         try {
@@ -218,7 +231,7 @@ object Aviso {
 class LembreteReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Aviso.mostrar(ctx)
-        Agendador.reiniciarContagem(ctx)
+        Agendador.marcarAvisoPendente(ctx)
         Agendador.agendar(ctx)
     }
 }
