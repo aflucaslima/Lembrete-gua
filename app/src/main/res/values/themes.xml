@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/agua</item>
+        <item name="android:colorPrimaryDark">@color/agua_escura</item>
+        <item name="android:colorAccent">@color/agua</item>
+        <item name="android:statusBarColor">@color/agua_escura</item>
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:textColorPrimary">@color/tinta</item>
+    </style>
+</resources>
