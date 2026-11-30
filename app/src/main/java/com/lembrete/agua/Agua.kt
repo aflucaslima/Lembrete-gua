@@ -61,6 +61,9 @@ object Agua {
         val hora = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         val lista = registro(ctx) + (hora to ml)
         salvar(ctx, lista)
+        // Bebeu agora: o próximo lembrete passa a contar a partir deste copo
+        Agendador.reiniciarContagem(ctx)
+        Agendador.agendar(ctx)
     }
 
     fun desfazer(ctx: Context) {
@@ -80,31 +83,47 @@ object Agua {
 object Agendador {
     private const val REQ = 1001
 
-    fun proximo(ctx: Context, aPartirDe: Long = System.currentTimeMillis()): Long? {
+    /** Marca "agora" como ponto de partida: o próximo lembrete conta a partir daqui. */
+    fun reiniciarContagem(ctx: Context, momento: Long = System.currentTimeMillis()) {
+        Prefs.of(ctx).edit().putLong("ancora", momento).apply()
+    }
+
+    /**
+     * Próximo lembrete = último copo (ou último aviso) + intervalo.
+     * Se cair fora do horário ou num dia desmarcado, passa para o início do próximo dia permitido.
+     */
+    fun proximo(ctx: Context, agora: Long = System.currentTimeMillis()): Long? {
         val inicio = Prefs.inicio(ctx)
         val fim = Prefs.fim(ctx)
         val passo = Prefs.intervalo(ctx).coerceAtLeast(5)
         val dias = Prefs.dias(ctx)
         if (dias == 0 || fim < inicio) return null
 
+        val ancora = Prefs.of(ctx).getLong("ancora", 0L).let { if (it <= 0L) agora else it }
+        var alvo = ancora + passo * 60_000L
+        // Lembrete perdido (celular desligado, por exemplo): avisa daqui a 1 minuto
+        if (alvo <= agora) alvo = agora + 60_000L
+        return ajustarAoHorario(alvo, inicio, fim, dias)
+    }
+
+    private fun ajustarAoHorario(alvo: Long, inicio: Int, fim: Int, dias: Int): Long? {
+        val c = Calendar.getInstance().apply { timeInMillis = alvo }
         for (d in 0..7) {
-            val dia = Calendar.getInstance().apply {
-                timeInMillis = aPartirDe
-                add(Calendar.DAY_OF_YEAR, d)
+            val bit = c.get(Calendar.DAY_OF_WEEK) - 1 // domingo = 0
+            val diaOk = (dias and (1 shl bit)) != 0
+            val minuto = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+            if (diaOk && d == 0 && minuto in inicio..fim) return c.timeInMillis
+            if (diaOk && (d > 0 || minuto < inicio)) {
+                c.set(Calendar.HOUR_OF_DAY, inicio / 60)
+                c.set(Calendar.MINUTE, inicio % 60)
+                c.set(Calendar.SECOND, 0)
+                c.set(Calendar.MILLISECOND, 0)
+                return c.timeInMillis
             }
-            val bit = dia.get(Calendar.DAY_OF_WEEK) - 1 // domingo = 0
-            if ((dias and (1 shl bit)) == 0) continue
-            var m = inicio
-            while (m <= fim) {
-                val t = (dia.clone() as Calendar).apply {
-                    set(Calendar.HOUR_OF_DAY, m / 60)
-                    set(Calendar.MINUTE, m % 60)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                if (t > aPartirDe) return t
-                m += passo
-            }
+            // Vai para o começo do dia seguinte
+            c.add(Calendar.DAY_OF_YEAR, 1)
+            c.set(Calendar.HOUR_OF_DAY, 0)
+            c.set(Calendar.MINUTE, 0)
         }
         return null
     }
@@ -199,6 +218,7 @@ object Aviso {
 class LembreteReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Aviso.mostrar(ctx)
+        Agendador.reiniciarContagem(ctx)
         Agendador.agendar(ctx)
     }
 }

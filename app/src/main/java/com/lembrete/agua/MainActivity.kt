@@ -23,6 +23,7 @@ import android.widget.ProgressBar
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -81,14 +82,25 @@ class MainActivity : Activity() {
         val p = Prefs.of(this)
 
         // Botões de água
-        btBebi.setOnClickListener { Agua.bebi(this); atualizar() }
+        btBebi.setOnClickListener {
+            Agua.bebi(this)
+            atualizar()
+            val prox = Prefs.of(this).getLong("proximo", 0L)
+            if (Prefs.ativo(this) && prox > 0L) {
+                val hora = SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(prox))
+                Toast.makeText(this, "Boa! Próximo lembrete às $hora", Toast.LENGTH_SHORT).show()
+            }
+        }
         findViewById<Button>(R.id.btDesfazer).setOnClickListener { Agua.desfazer(this); atualizar() }
 
         // Liga/desliga
         swAtivo.isChecked = Prefs.ativo(this)
         swAtivo.setOnCheckedChangeListener { _, ligado ->
             p.edit().putBoolean("ativo", ligado).apply()
-            if (ligado) pedirPermissao()
+            if (ligado) {
+                Agendador.reiniciarContagem(this)
+                pedirPermissao()
+            }
             reagendar()
         }
 
