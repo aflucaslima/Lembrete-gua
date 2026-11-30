@@ -15,11 +15,26 @@ android {
         versionName = "1.1"
     }
 
+    // Chave fixa guardada no segredo KEYSTORE_BASE64 do GitHub.
+    // Com ela, cada nova versão instala por cima da anterior, sem desinstalar.
+    val chave = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() && it.length() > 0 }
+    signingConfigs {
+        if (chave != null) {
+            create("fixa") {
+                storeFile = chave
+                storeType = "PKCS12"
+                storePassword = "lembrete-agua"
+                keyAlias = "lembrete"
+                keyPassword = "lembrete-agua"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Assinado com a chave de depuração para poder instalar direto no celular
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (chave != null) signingConfigs.getByName("fixa")
+                            else signingConfigs.getByName("debug")
         }
     }
     compileOptions {

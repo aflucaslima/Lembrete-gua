@@ -23,6 +23,18 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Preparar chave de assinatura
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/lembrete.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/lembrete.jks" >> "$GITHUB_ENV"
+            echo "Usando a chave fixa"
+          else
+            echo "::warning::Segredo KEYSTORE_BASE64 não encontrado; usando chave temporária"
+          fi
+
       - name: Compilar APK
         run: gradle assembleRelease --no-daemon
 
@@ -38,7 +50,7 @@ jobs:
       - name: Publicar na página de Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: Lembrete de Água v1.1.${{ github.run_number }}
+          tag_name: v1.2.${{ github.run_number }}
+          name: Lembrete de Água v1.2.${{ github.run_number }}
           body: Baixe o arquivo LembreteAgua.apk abaixo e abra no seu Android para instalar.
           files: LembreteAgua.apk
