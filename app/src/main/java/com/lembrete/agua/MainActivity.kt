@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         swAtivo.setOnCheckedChangeListener { _, ligado ->
             p.edit().putBoolean("ativo", ligado).apply()
             if (ligado) {
-                p.edit().putLong("pularAte", 0L).putBoolean("pendente", false).apply()
+                Agendador.reiniciarContagem(this)
                 pedirPermissao()
             }
             reagendar()

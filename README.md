@@ -5,7 +5,7 @@ App Android que lembra você de beber água com notificações, mesmo com o app 
 - Escolha o horário de início e de fim dos lembretes
 - Escolha o intervalo (15 min a 3 horas) e os dias da semana
 - Defina sua meta diária e o tamanho do copo
-- Registre cada copo no app ou direto pelo botão **"Bebi"** na notificação; se você beber antes do aviso, ele é pulado e o próximo vem no horário seguinte
+- Registre cada copo no app ou direto pelo botão **"Bebi"** na notificação; o próximo aviso vem um intervalo depois de cada copo registrado
 - Os lembretes continuam depois de reiniciar o celular
 
 ## Como baixar o APK
